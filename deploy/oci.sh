@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# One-command setup on Oracle Cloud (Always Free). Paste in OCI Cloud Shell (console → ">_" icon):
+#   bash <(curl -fsSL https://raw.githubusercontent.com/ingjorgehmartin-dot/whatsapp-claude-mcp/main/deploy/oci.sh)
+# Creates a network + an Always Free VM (ARM A1, falls back to AMD micro), installs the connector
+# with automatic HTTPS and prints the links. Running it again just prints the links.
+set -uo pipefail
+
+NAME=whatsapp-claude
+INSTALL_URL="https://raw.githubusercontent.com/ingjorgehmartin-dot/whatsapp-claude-mcp/main/deploy/install-vm.sh"
+INFO="$HOME/whatsapp-claude.txt"
+
+say() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
+die() { printf '\n\033[1;31m✗ %s\033[0m\n' "$*"; exit 1; }
+q() { oci "$@" 2>/dev/null; }
+
+C="${OCI_TENANCY:-}"
+[ -n "$C" ] || C="$(q iam compartment list --all --compartment-id-in-subtree true --query 'data[0]."compartment-id"' --raw-output)"
+[ -n "$C" ] || die "No pude detectar tu cuenta (tenancy). ¿Estás en la Cloud Shell de Oracle?"
+
+print_info() {
+  local ip="$1" key="$2" domain="${1//./-}.sslip.io"
+  cat > "$INFO" <<INFO_EOF
+Servidor:            https://$domain
+1) Vincular WhatsApp: https://$domain/login?key=$key
+2) En claude.ai → Configuración → Conectores → Agregar conector personalizado:
+     URL:   https://$domain/mcp
+     Clave: $key   (tipo API key / Authorization: Bearer)
+INFO_EOF
+  say "Esperando a que el servidor termine de instalarse (5-10 minutos)…"
+  local ok=0
+  for _ in $(seq 1 90); do
+    if curl -fsS --max-time 5 "https://$domain/health" >/dev/null 2>&1; then ok=1; break; fi
+    printf '.'; sleep 10
+  done
+  echo
+  if [ $ok = 1 ]; then say "¡Listo! 🎉"; else say "Todavía se está instalando. Prueba los enlaces en unos minutos (o vuelve a pegar el comando)."; fi
+  cat "$INFO"
+  echo
+  echo "(Guardado en $INFO. Cuida la clave: con ella se puede leer y escribir tu WhatsApp.)"
+}
+
+# ---------- already exists? ----------
+EXISTING="$(q compute instance list --compartment-id "$C" --display-name "$NAME" --lifecycle-state RUNNING --query 'data[0].id' --raw-output)"
+if [ -n "$EXISTING" ]; then
+  say "El servidor ya existe"
+  KEY="$(q compute instance get --instance-id "$EXISTING" --query 'data.metadata.mcp_api_key' --raw-output)"
+  IP="$(q compute instance list-vnics --instance-id "$EXISTING" --query 'data[0]."public-ip"' --raw-output)"
+  print_info "$IP" "$KEY"; exit 0
+fi
+
+read -r -p "Tu zona horaria [America/Argentina/Buenos_Aires]: " TZ_IN </dev/tty || true
+TZ_IN="${TZ_IN:-America/Argentina/Buenos_Aires}"
+KEY="$(openssl rand -hex 24)"
+
+# ---------- network ----------
+say "Creando la red"
+VCN="$(q network vcn list --compartment-id "$C" --display-name "$NAME-vcn" --lifecycle-state AVAILABLE --query 'data[0].id' --raw-output)"
+if [ -z "$VCN" ]; then
+  VCN="$(oci network vcn create --compartment-id "$C" --cidr-blocks '["10.0.0.0/16"]' --display-name "$NAME-vcn" --dns-label wavcn \
+        --wait-for-state AVAILABLE --query data.id --raw-output)" || die "No se pudo crear la red."
+fi
+IGW="$(q network internet-gateway list --compartment-id "$C" --vcn-id "$VCN" --query 'data[0].id' --raw-output)"
+if [ -z "$IGW" ]; then
+  IGW="$(oci network internet-gateway create --compartment-id "$C" --vcn-id "$VCN" --is-enabled true --display-name "$NAME-igw" \
+        --wait-for-state AVAILABLE --query data.id --raw-output)" || die "No se pudo crear el gateway."
+fi
+RT="$(q network vcn get --vcn-id "$VCN" --query 'data."default-route-table-id"' --raw-output)"
+oci network route-table update --rt-id "$RT" --force \
+  --route-rules "[{\"destination\":\"0.0.0.0/0\",\"destinationType\":\"CIDR_BLOCK\",\"networkEntityId\":\"$IGW\"}]" >/dev/null || die "No se pudo configurar la ruta."
+SL="$(q network vcn get --vcn-id "$VCN" --query 'data."default-security-list-id"' --raw-output)"
+rule() { echo "{\"protocol\":\"6\",\"source\":\"0.0.0.0/0\",\"tcpOptions\":{\"destinationPortRange\":{\"min\":$1,\"max\":$1}}}"; }
+oci network security-list update --security-list-id "$SL" --force \
+  --ingress-security-rules "[$(rule 22),$(rule 80),$(rule 443)]" >/dev/null || die "No se pudieron abrir los puertos."
+SUB="$(q network subnet list --compartment-id "$C" --vcn-id "$VCN" --query 'data[0].id' --raw-output)"
+if [ -z "$SUB" ]; then
+  SUB="$(oci network subnet create --compartment-id "$C" --vcn-id "$VCN" --cidr-block 10.0.0.0/24 --display-name "$NAME-subnet" --dns-label wasub \
+        --wait-for-state AVAILABLE --query data.id --raw-output)" || die "No se pudo crear la subred."
+fi
+
+# ---------- VM ----------
+[ -f "$HOME/.ssh/id_rsa.pub" ] || ssh-keygen -q -t rsa -b 4096 -N '' -f "$HOME/.ssh/id_rsa"
+USER_DATA="$(base64 -w0 <<UD
+#!/bin/bash
+export MCP_API_KEY='$KEY' TZ='$TZ_IN'
+curl -fsSL '$INSTALL_URL' -o /root/install-vm.sh && bash /root/install-vm.sh > /var/log/whatsapp-claude-install.log 2>&1
+UD
+)"
+META="$(jq -cn --arg ud "$USER_DATA" --arg ssh "$(cat "$HOME/.ssh/id_rsa.pub")" --arg key "$KEY" \
+        '{user_data:$ud, ssh_authorized_keys:$ssh, mcp_api_key:$key}')"
+
+image_for() {  # $1 = shape
+  q compute image list --compartment-id "$C" --operating-system "Canonical Ubuntu" --operating-system-version "24.04" --shape "$1" \
+     --sort-by TIMECREATED --sort-order DESC --all \
+  | jq -r '[.data[] | select(."display-name" | test("Minimal") | not)][0].id // empty'
+}
+
+ADS="$(q iam availability-domain list --compartment-id "$C" --query 'data[].name' --raw-output | jq -r '.[]')"
+INSTANCE=""
+try_launch() {  # $1 shape, $2 shape-config or ""
+  local img; img="$(image_for "$1")"
+  [ -n "$img" ] || return 1
+  for ad in $ADS; do
+    say "Probando $1 en $ad"
+    local args=(compute instance launch --compartment-id "$C" --availability-domain "$ad" --shape "$1" --image-id "$img"
+                --subnet-id "$SUB" --assign-public-ip true --display-name "$NAME" --metadata "$META"
+                --boot-volume-size-in-gbs 50 --wait-for-state RUNNING --query data.id --raw-output)
+    [ -n "$2" ] && args+=(--shape-config "$2")
+    local out; out="$(oci "${args[@]}" 2>&1)"
+    if [[ "$out" == ocid1.instance* ]]; then INSTANCE="$(echo "$out" | tail -1)"; return 0; fi
+    echo "   no disponible: $(echo "$out" | grep -o '"message": "[^"]*"' | head -1)"
+  done
+  return 1
+}
+
+say "Creando el servidor Always Free"
+try_launch VM.Standard.A1.Flex '{"ocpus":1,"memoryInGBs":6}' || try_launch VM.Standard.E2.1.Micro "" || \
+  die "Oracle no tiene cupo gratis en este momento (pasa seguido). Vuelve a pegar el comando en un rato; reutiliza lo ya creado."
+
+IP=""
+for _ in $(seq 1 12); do
+  IP="$(q compute instance list-vnics --instance-id "$INSTANCE" --query 'data[0]."public-ip"' --raw-output)"
+  [ -n "$IP" ] && break; sleep 5
+done
+[ -n "$IP" ] || die "El servidor no recibió IP pública."
+print_info "$IP" "$KEY"

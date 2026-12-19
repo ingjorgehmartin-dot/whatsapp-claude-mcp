@@ -38,6 +38,20 @@ Es la contraseña que Claude usará para hablar con tu servidor. Genera una larg
 node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
 ```
 
+### Paso 2, opción O: Oracle Cloud gratis, con un solo comando (desde el celular)
+
+Oracle "Always Free" es gratis de verdad, IP incluida. El script crea la clave secreta por ti, así que **puedes saltarte el paso 1**.
+
+1. Entra a <https://cloud.oracle.com> con tu cuenta. Arriba a la derecha toca el ícono **`>_` (Cloud Shell)** y espera a que abra la terminal. En el celular conviene poner el navegador en "versión para computadora".
+2. Pega esto y pulsa Enter:
+   ```bash
+   bash <(curl -fsSL https://raw.githubusercontent.com/ingjorgehmartin-dot/whatsapp-claude-mcp/main/deploy/oci.sh)
+   ```
+3. Cuando lo pida, escribe tu zona horaria (o Enter para Buenos Aires).
+4. Crea la red y el servidor y espera la instalación (5-10 minutos). Al final te muestra **dos enlaces y tu clave**: el de *Vincular WhatsApp* (paso 3) y la *URL del conector* (paso 4). Quedan guardados en `~/whatsapp-claude.txt`, y si vuelves a pegar el comando te los muestra de nuevo.
+
+Si dice que **no hay cupo** ("Out of capacity", pasa seguido en el plan gratis), vuelve a pegar el comando más tarde: reutiliza lo que ya creó.
+
 ### Paso 2, opción G: Google Cloud con un solo comando (desde el celular)
 
 La máquina e2-micro es gratis; Google cobra ~3.65 USD/mes por la IP pública (las cuentas nuevas traen crédito de prueba). El script crea la clave secreta por ti, así que **puedes saltarte el paso 1**.
