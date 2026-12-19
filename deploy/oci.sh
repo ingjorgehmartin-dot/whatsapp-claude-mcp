@@ -106,25 +106,43 @@ image_for() {  # $1 = shape
 
 ADS="$(q iam availability-domain list --compartment-id "$C" --query 'data[].name' --raw-output | jq -r '.[]')"
 INSTANCE=""
-try_launch() {  # $1 shape, $2 shape-config or ""
+LAST_MSG=""
+launch_once() {  # $1 shape, $2 shape-config or "" ; sets INSTANCE on success, LAST_MSG on failure
   local img; img="$(image_for "$1")"
-  [ -n "$img" ] || return 1
+  [ -n "$img" ] || { LAST_MSG="sin imagen para $1"; return 1; }
   for ad in $ADS; do
-    say "Probando $1 en $ad"
     local args=(compute instance launch --compartment-id "$C" --availability-domain "$ad" --shape "$1" --image-id "$img"
                 --subnet-id "$SUB" --assign-public-ip true --display-name "$NAME" --metadata "$META"
                 --boot-volume-size-in-gbs 50 --wait-for-state RUNNING --query data.id --raw-output)
     [ -n "$2" ] && args+=(--shape-config "$2")
     local out; out="$(oci "${args[@]}" 2>&1)"
-    if [[ "$out" == ocid1.instance* ]]; then INSTANCE="$(echo "$out" | tail -1)"; return 0; fi
-    echo "   no disponible: $(echo "$out" | grep -o '"message": "[^"]*"' | head -1)"
+    if [[ "$out" == *ocid1.instance* ]]; then INSTANCE="$(echo "$out" | grep -o 'ocid1\.instance[^" ]*' | tail -1)"; return 0; fi
+    LAST_MSG="$(echo "$out" | grep -o '"message": "[^"]*"' | head -1 | cut -d'"' -f4)"
+    [ -n "$LAST_MSG" ] || LAST_MSG="$(echo "$out" | tail -1)"
   done
   return 1
 }
 
-say "Creando el servidor Always Free"
-try_launch VM.Standard.A1.Flex '{"ocpus":1,"memoryInGBs":6}' || try_launch VM.Standard.E2.1.Micro "" || \
-  die "Oracle no tiene cupo gratis en este momento (pasa seguido). Vuelve a pegar el comando en un rato; reutiliza lo ya creado."
+# Free capacity comes and goes, so keep trying until we get a machine.
+# Leave this tab open; Ctrl+C stops it, and running the command again resumes.
+say "Creando el servidor Always Free. Si Oracle no tiene cupo, reintento solo cada pocos minutos (deja esta pestaña abierta)."
+attempt=0; wait_s=60; START_TS=$(date +%s); MAX_S=$((6*3600))
+while :; do
+  attempt=$((attempt+1))
+  for spec in "VM.Standard.A1.Flex|{\"ocpus\":1,\"memoryInGBs\":6}" "VM.Standard.E2.1.Micro|"; do
+    shape="${spec%%|*}"; cfg="${spec#*|}"
+    if launch_once "$shape" "$cfg"; then break 2; fi
+    printf '  [%s] intento %d, %s: %s\n' "$(date +%H:%M)" "$attempt" "$shape" "$LAST_MSG"
+    if [[ "$LAST_MSG" == *"Too many requests"* ]]; then wait_s=$(( wait_s < 300 ? wait_s*2 : 300 )); fi
+    sleep 20   # space out calls to stay under the API rate limit
+  done
+  if [ $(( $(date +%s) - START_TS )) -gt $MAX_S ]; then
+    die "Pasaron 6 horas sin cupo. Prueba más tarde, o pasa la cuenta a Pay As You Go (sigue gratis dentro de Always Free y suele destrabar el cupo)."
+  fi
+  sleep $(( wait_s + RANDOM % 30 ))
+  [[ "$LAST_MSG" == *"Too many requests"* ]] || wait_s=60
+done
+say "¡Conseguí servidor! ($shape)"
 
 IP=""
 for _ in $(seq 1 12); do
