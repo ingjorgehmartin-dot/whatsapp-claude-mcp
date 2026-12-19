@@ -38,6 +38,24 @@ Es la contraseña que Claude usará para hablar con tu servidor. Genera una larg
 node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
 ```
 
+### Paso 2, opción G: Google Cloud con un solo comando (desde el celular)
+
+La máquina e2-micro es gratis; Google cobra ~3.65 USD/mes por la IP pública (las cuentas nuevas traen crédito de prueba). El script crea la clave secreta por ti, así que **puedes saltarte el paso 1**.
+
+1. Abre <https://shell.cloud.google.com> en el navegador (sirve el del celular) e inicia sesión con tu cuenta de Google. Si nunca usaste Google Cloud, primero activa la facturación en <https://console.cloud.google.com/billing> (pide tarjeta).
+2. Pega esto y pulsa Enter:
+   ```bash
+   bash <(curl -fsSL https://raw.githubusercontent.com/ingjorgehmartin-dot/whatsapp-claude-mcp/main/deploy/gcp.sh)
+   ```
+3. Cuando lo pida, escribe tu zona horaria (o Enter para Buenos Aires). Si aparece "Authorize Cloud Shell", acepta.
+4. Espera 5-10 minutos. Al final te muestra **dos enlaces y tu clave**: el de *Vincular WhatsApp* (paso 3) y la *URL del conector* (paso 4). Quedan guardados en Cloud Shell en `~/whatsapp-claude.txt`, y si vuelves a pegar el comando te los muestra de nuevo.
+
+El servidor se actualiza solo con la última versión del repo cada vez que se reinicia.
+
+> Sirve igual en cualquier otro servidor Debian/Ubuntu (Oracle Cloud gratis, un VPS…): entra por SSH y corre
+> `curl -fsSL https://raw.githubusercontent.com/ingjorgehmartin-dot/whatsapp-claude-mcp/main/deploy/install-vm.sh | sudo MCP_API_KEY=TU_CLAVE TZ=America/Argentina/Buenos_Aires bash`
+> (en Oracle, abre también los puertos 80 y 443 en la *Security List* de la red).
+
 ### Paso 2, opción A: Railway (~5 USD/mes, lo más fácil)
 
 1. Crea una cuenta en <https://railway.com>.
