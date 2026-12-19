@@ -17,6 +17,10 @@ C="${OCI_TENANCY:-}"
 [ -n "$C" ] || C="$(q iam compartment list --all --compartment-id-in-subtree true --query 'data[0]."compartment-id"' --raw-output)"
 [ -n "$C" ] || die "No pude detectar tu cuenta (tenancy). ¿Estás en la Cloud Shell de Oracle?"
 
+# Always Free resources only exist in the home region: use it whatever region the console shows.
+HOME_REGION="$(q iam region-subscription list --tenancy-id "$C" | jq -r '[.data[] | select(."is-home-region")][0]."region-name" // empty')"
+if [ -n "$HOME_REGION" ]; then export OCI_CLI_REGION="$HOME_REGION"; say "Usando tu región de inicio: $HOME_REGION"; fi
+
 print_info() {
   local ip="$1" key="$2" domain="${1//./-}.sslip.io"
   cat > "$INFO" <<INFO_EOF
