@@ -39,8 +39,7 @@ if gcloud compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1; then
   KEY="$(gcloud compute instances describe "$VM" --zone "$ZONE" --format='value(metadata.items.mcp-api-key)')"
   IP="$(gcloud compute instances describe "$VM" --zone "$ZONE" --format='value(networkInterfaces[0].accessConfigs[0].natIP)')"
 else
-  read -r -p "Tu zona horaria [America/Argentina/Buenos_Aires]: " TZ_IN </dev/tty || true
-  TZ_IN="${TZ_IN:-America/Argentina/Buenos_Aires}"
+  TZ_IN="${1:-America/Argentina/Buenos_Aires}"
   KEY="$(openssl rand -hex 24)"
 
   say "Abriendo puertos 80/443"

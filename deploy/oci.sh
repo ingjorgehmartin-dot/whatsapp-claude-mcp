@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One-command setup on Oracle Cloud (Always Free). Paste in OCI Cloud Shell (console → ">_" icon):
 #   bash <(curl -fsSL https://raw.githubusercontent.com/ingjorgehmartin-dot/whatsapp-claude-mcp/main/deploy/oci.sh)
+# Optional argument: time zone (default America/Argentina/Buenos_Aires).
 # Creates a network + an Always Free VM (ARM A1, falls back to AMD micro), installs the connector
 # with automatic HTTPS and prints the links. Running it again just prints the links.
 set -uo pipefail
@@ -9,8 +10,13 @@ NAME=whatsapp-claude
 INSTALL_URL="https://raw.githubusercontent.com/ingjorgehmartin-dot/whatsapp-claude-mcp/main/deploy/install-vm.sh"
 INFO="$HOME/whatsapp-claude.txt"
 
+LOG="$HOME/whatsapp-claude-install.log"
+exec > >(tee -a "$LOG") 2>&1   # keep a copy of everything for troubleshooting
+DONE=0
+trap 'rc=$?; if [ "$DONE" = 0 ] && [ $rc != 0 ]; then printf "\n\033[1;31m✗ El script se detuvo (código %s, línea %s). Mándale a Claude el final de %s\033[0m\n" "$rc" "${LINENO:-?}" "$LOG"; fi' EXIT
+
 say() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
-die() { printf '\n\033[1;31m✗ %s\033[0m\n' "$*"; exit 1; }
+die() { printf '\n\033[1;31m✗ %s\033[0m\n' "$*"; DONE=1; exit 1; }
 q() { oci "$@" 2>/dev/null; }
 
 C="${OCI_TENANCY:-}"
@@ -49,11 +55,11 @@ if [ -n "$EXISTING" ]; then
   say "El servidor ya existe"
   KEY="$(q compute instance get --instance-id "$EXISTING" --query 'data.metadata.mcp_api_key' --raw-output)"
   IP="$(q compute instance list-vnics --instance-id "$EXISTING" --query 'data[0]."public-ip"' --raw-output)"
-  print_info "$IP" "$KEY"; exit 0
+  print_info "$IP" "$KEY"; DONE=1; exit 0
 fi
 
-read -r -p "Tu zona horaria [America/Argentina/Buenos_Aires]: " TZ_IN </dev/tty || true
-TZ_IN="${TZ_IN:-America/Argentina/Buenos_Aires}"
+TZ_IN="${1:-America/Argentina/Buenos_Aires}"
+say "Zona horaria: $TZ_IN (para otra, pásala al final del comando, p. ej. ... oci.sh) America/Santiago)"
 KEY="$(openssl rand -hex 24)"
 
 # ---------- network ----------
@@ -127,3 +133,4 @@ for _ in $(seq 1 12); do
 done
 [ -n "$IP" ] || die "El servidor no recibió IP pública."
 print_info "$IP" "$KEY"
+DONE=1
