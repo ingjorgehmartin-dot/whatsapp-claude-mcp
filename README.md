@@ -41,14 +41,8 @@ node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
 ### Paso 2, opción A: Railway (~5 USD/mes, lo más fácil)
 
 1. Crea una cuenta en <https://railway.com>.
-2. Instala su herramienta y sube esta carpeta (desde la carpeta del conector):
-   ```bash
-   npm i -g @railway/cli
-   railway login
-   railway init        # crea el proyecto
-   railway up          # sube y construye (usa el Dockerfile incluido)
-   ```
-   (Alternativa sin terminal: sube esta carpeta a un repo privado de GitHub y en Railway elige *Deploy from GitHub repo*.)
+2. **New Project → Deploy from GitHub repo** → elige `whatsapp-claude-mcp` (la primera vez te pide conectar tu GitHub). Railway detecta el `Dockerfile` y lo construye solo.
+   (Alternativa por terminal: `npm i -g @railway/cli`, `railway login`, `railway init`, `railway up` desde esta carpeta.)
 3. En el panel de Railway, en tu servicio:
    - **Variables:** `MCP_API_KEY` = tu clave del paso 1, y `TZ` = tu zona horaria (p. ej. `America/Mexico_City`, `America/Bogota`, `America/Argentina/Buenos_Aires`).
    - **Volume:** agrega un volumen montado en **`/data`** (sin esto, perderías la sesión en cada reinicio).
