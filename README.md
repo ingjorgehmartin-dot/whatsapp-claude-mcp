@@ -124,6 +124,16 @@ La página se actualiza sola y te avisa cuando termina de bajar tu historial.
 
 Prueba en Duet: *"Revisa mi WhatsApp y dime qué pendientes tengo para este fin de semana"*.
 
+### Sumar otra cuenta de WhatsApp al mismo servidor
+
+Cada cuenta extra (por ejemplo la de un socio) tiene su propio servicio, sus datos, su clave y su dirección (`https://socio.<tu-ip>.sslip.io`). Las demás no se tocan. Desde la Cloud Shell de Oracle con la que creaste el servidor:
+
+```bash
+ssh -o StrictHostKeyChecking=accept-new ubuntu@TU-IP "curl -fsSL https://raw.githubusercontent.com/ingjorgehmartin-dot/whatsapp-claude-mcp/main/deploy/add-account.sh | sudo bash -s socio"
+```
+
+Muestra el enlace de vinculación y los datos del conector para esa cuenta. Si lo corres de nuevo con el mismo nombre, te vuelve a mostrar los datos.
+
 ## Modo local (Claude Desktop / Claude Code)
 
 1. **Instala Node.js 20 o superior** desde <https://nodejs.org> (versión LTS).

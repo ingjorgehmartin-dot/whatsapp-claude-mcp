@@ -84,10 +84,13 @@ if [ -z "${DOMAIN:-}" ]; then
   DOMAIN="${IP//./-}.sslip.io"
 fi
 
+mkdir -p /etc/caddy/accounts   # extra accounts added with add-account.sh live here
 cat > /etc/caddy/Caddyfile <<CADDY
 $DOMAIN {
     reverse_proxy 127.0.0.1:3000
 }
+
+import /etc/caddy/accounts/*.caddy
 CADDY
 
 # Oracle Cloud Ubuntu images block 80/443 in iptables by default.
@@ -101,6 +104,7 @@ fi
 systemctl daemon-reload
 systemctl enable -q whatsapp-claude caddy
 systemctl restart whatsapp-claude
+for u in /etc/systemd/system/whatsapp-claude-*.service; do [ -e "$u" ] && systemctl restart "$(basename "$u")"; done
 systemctl reload caddy 2>/dev/null || systemctl restart caddy
 echo "$DOMAIN" > /etc/whatsapp-claude.domain
 
